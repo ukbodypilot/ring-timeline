@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ring timeline</title>
+<link rel="stylesheet" href="static/rig.css"><link rel="stylesheet" href="static/app.css">
+</head>
+<body>
+<header class="rig-top">
+  <div class="rig-brand"><b>Ring</b><small>timeline</small></div>
+  <div class="rig-side" aria-live="polite">
+    <span class="readout" id="clock" title="Playhead time">--:--:--</span>
+    <span class="lamp" id="lamp"><i></i><span>—</span></span>
+  </div>
+  <div class="rig-apps" hidden></div>
+</header>
+
+<main>
+  <section class="bar" aria-label="Window and cameras">
+    <div class="grp">
+      <button class="rb rb-sm" id="winPrev" title="Earlier window">◀</button>
+      <input type="datetime-local" id="winEnd" step="60" title="Window ends at">
+      <button class="rb rb-sm" id="winNext" title="Later window">▶</button>
+      <button class="rb rb-sm" id="winNow" title="Window ending now">Now</button>
+      <select id="winSpan" title="Window length">
+        <option value="15">15 min</option><option value="60" selected>1 h</option><option value="180">3 h</option>
+        <option value="360">6 h</option><option value="720">12 h</option><option value="1440">24 h</option>
+      </select>
+      <button class="rb rb-sm" id="reload" title="Reload events">↻</button>
+    </div>
+    <div class="grp cams" id="cams" aria-label="Cameras"></div>
+    <div class="grp">
+      <button class="rb rb-sm" id="camAll">All</button>
+      <button class="rb rb-sm" id="camNone">None</button>
+      <label class="tog" title="Only show cameras with clips in this window"><input type="checkbox" id="activeOnly" checked> Active only</label>
+      <label class="tog" title="While playing, jump over stretches where no selected camera recorded"><input type="checkbox" id="skipGaps" checked> Skip gaps</label>
+    </div>
+  </section>
+
+  <section id="grid" aria-label="Cameras"></section>
+
+  <section class="transport" aria-label="Playback">
+    <button class="rb" id="prevEv" title="Previous clip start, any camera ( [ )">⏮</button>
+    <button class="rb" id="back" title="Back 10 s ( ← )">−10s</button>
+    <button class="rb rb-primary" id="play" title="Play / pause ( space )">▶</button>
+    <button class="rb" id="fwd" title="Forward 10 s ( → )">+10s</button>
+    <button class="rb" id="nextEv" title="Next clip start, any camera ( ] )">⏭</button>
+    <select id="speed" title="Speed">
+      <option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option>
+    </select>
+    <span class="hint" id="hint"></span>
+  </section>
+
+  <section id="tl" aria-label="Timeline">
+    <div class="axis-row"><div class="lab"></div><div class="axis" id="axis" title="Drag to pan, wheel to zoom, double-click to show the whole window"></div></div>
+    <div id="lanes"></div>
+    <div class="playhead" id="playhead"></div>
+  </section>
+</main>
+<div class="toast" id="toast" hidden></div>
+
+<script src="static/rig-apps.js"></script>
+<script src="static/app.js"></script>
+</body></html>
