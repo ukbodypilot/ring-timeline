@@ -514,7 +514,10 @@
   async function status(first) {
     try {
       const j = await getJSON("api/status");
-      if (first) RigApps.render(j.apps || [], "Ring");
+      if (first) {
+        RigApps.render(j.apps || [], "Ring");
+        if (j.demo) { document.querySelector(".rig-brand small").textContent = "timeline · demo data"; document.title = "Ring timeline (demo)"; }
+      }
       if (j.login_needed) setLamp("err", "Login needed");
       else if (j.last_error_at && (!j.last_ok || j.last_error_at > j.last_ok)) setLamp("warn", "Ring error");
       else setLamp("ok", "Ring");

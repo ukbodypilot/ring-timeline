@@ -24,7 +24,8 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(-
 .tile.idle video { opacity: 0.25; filter: grayscale(1); }
 .tile .cap { position: absolute; left: 0; right: 0; top: 0; display: flex; gap: var(--s-2); align-items: center;
              padding: 3px 6px; background: linear-gradient(rgba(0,0,0,0.75), transparent); font-size: var(--f-sm); pointer-events: none; }
-.tile .cap b { font-weight: 600; }
+.tile .cap b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.tile .cap .st { white-space: nowrap; flex-shrink: 0; }
 .tile .cap .st { color: var(--t-text-dim); font-size: var(--f-xs); margin-left: auto; font-family: var(--font-mono); }
 .tile.live .cap .st { color: var(--t-accent); }
 .tile .mute { position: absolute; right: 6px; bottom: 6px; pointer-events: auto; opacity: 0.8; }

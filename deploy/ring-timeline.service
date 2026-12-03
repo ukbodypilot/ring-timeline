@@ -1,0 +1,17 @@
+# systemd user unit. Install:
+#   cp deploy/ring-timeline.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now ring-timeline
+#   loginctl enable-linger "$USER"     # keep it running when you're logged out
+# Assumes the repo is at ~/ring-timeline with a venv in .venv; edit the paths if not.
+[Unit]
+Description=Ring multi-camera timeline
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/ring-timeline
+ExecStart=%h/ring-timeline/.venv/bin/python -I %h/ring-timeline/ring_timeline.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

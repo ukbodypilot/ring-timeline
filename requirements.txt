@@ -1,0 +1,2 @@
+# Python 3.11+. Also needs ffmpeg on PATH (thumbnails, demo clips).
+ring_doorbell>=0.9.14,<0.10

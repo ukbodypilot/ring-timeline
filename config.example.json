@@ -1,0 +1,8 @@
+{
+  "port": 9878,
+  "bind": "127.0.0.1",
+  "password": "",
+  "username": "",
+  "user_agent": "ring-timeline/1.0",
+  "apps": []
+}
