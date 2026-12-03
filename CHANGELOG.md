@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+- **Ignore a camera** with the checkbox on its timeline lane (remembered per browser). Its clips
+  still show, dimmed, but *Skip gaps*, ⏮ ⏭ and the recording count pass over them. Handy for a
+  camera that records all day, e.g. one watching an animal.
+
 ## [1.0.0] - 2026-12-03
 
 First public release.

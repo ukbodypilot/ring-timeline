@@ -55,6 +55,13 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(-
 .lane { height: 22px; }
 .lane:nth-child(odd) { background: color-mix(in srgb, var(--t-well) 45%, transparent); }
 .lane.live .lab { color: var(--t-accent); }
+.lab { gap: 5px; cursor: pointer; }
+.lab span { overflow: hidden; text-overflow: ellipsis; }
+.lab .ign { margin: 0; width: 12px; height: 12px; flex-shrink: 0; accent-color: var(--t-text-mute); cursor: pointer; }
+.lane.ignored .lab span { color: var(--t-text-mute); text-decoration: line-through; }
+.lane.ignored .clip { opacity: 0.3; }
+.tile.ignored.live { border-color: var(--t-border-hi); box-shadow: none; }
+.tile.ignored .cap b::after { content: " · ignored"; color: var(--t-text-mute); font-weight: 400; }
 .track { position: relative; flex: 1; cursor: crosshair; margin-right: var(--s-2); overflow: hidden; }
 .clip { position: absolute; top: 4px; bottom: 4px; min-width: 2px; border-radius: 2px;
         background: color-mix(in srgb, var(--t-ok) 55%, var(--t-panel)); }

@@ -77,6 +77,8 @@ over plain HTTP sends the password readably, so only use `password` on a network
   and tells you how many it hid.
 - **Timeline:** drag a lane to scrub, scroll to zoom, drag the time axis to pan, double-click it to
   show the whole window. Hover a clip for its thumbnail.
+- **Ignore a camera:** tick the box on its lane (remembered per browser). Its clips still show,
+  dimmed, but *Skip gaps* and ⏮ ⏭ pass over them. Useful for a camera that records constantly.
 - **Keys:** space = play/pause, ← → = 5 s (Shift = 30 s), `[` `]` = previous/next clip on any shown
   camera, Esc = leave the large view.
 - **Tiles:** click one to make it large, double-click for full screen, 🔇 to hear that one camera.

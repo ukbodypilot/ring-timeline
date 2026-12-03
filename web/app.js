@@ -20,6 +20,8 @@
     tiles: new Map(),        // cam id -> tile state
     loading: false, lastFrame: 0, fetchedAt: 0, evById: new Map(),
     stats: { swaps: 0, coldLoads: 0, preloads: 0 },     // window.__ring.stats in the console
+    // cameras whose clips Skip gaps / prev-next / the count ignore (still shown); remembered per browser
+    ignored: new Set(JSON.parse(localStorage.getItem("ringIgnored") || "[]")),
   };
   window.__ring = S;
 
@@ -125,6 +127,16 @@
     for (const e of S.events) { if (e.start >= t - 1000) break; if (cams.has(e.cam)) best = e.start; }
     return best;
   }
+  // the cameras that drive navigation: shown, and not ignored
+  function followed() { return new Set([...S.tiles.keys()].filter((id) => !S.ignored.has(id))); }
+  function setIgnored(id, on) {
+    on ? S.ignored.add(id) : S.ignored.delete(id);
+    localStorage.setItem("ringIgnored", JSON.stringify([...S.ignored]));
+    for (const lane of $("lanes").children) lane.classList.toggle("ignored", S.ignored.has(+lane.dataset.cam));
+    for (const [cid, t] of S.tiles) t.el.classList.toggle("ignored", S.ignored.has(cid));
+    render(false);
+  }
+
   function shownCams() {
     const active = $("activeOnly").checked;
     return S.cams.filter((c) => S.sel.has(c.id) && (!active || (S.byCam.get(c.id) || []).length));
@@ -158,6 +170,7 @@
     const hidden = S.cams.filter((c) => S.sel.has(c.id) && !(S.byCam.get(c.id) || []).length).length;
     $("hiddenN").textContent = $("activeOnly").checked && hidden ? `(${hidden} hidden)` : "";
     for (const c of cams) if (!S.tiles.has(c.id)) S.tiles.set(c.id, makeTile(c));
+    for (const [cid, t] of S.tiles) t.el.classList.toggle("ignored", S.ignored.has(cid));
     for (const c of cams) grid.appendChild(S.tiles.get(c.id).el);   // keep camera order
     if (S.focus && !S.tiles.has(S.focus)) S.focus = null;
     grid.classList.toggle("focus", !!S.focus);
@@ -166,8 +179,11 @@
 
     const lanes = $("lanes"); lanes.innerHTML = "";
     for (const c of cams) {
-      const lane = document.createElement("div"); lane.className = "lane"; lane.dataset.cam = c.id;
-      lane.innerHTML = `<div class="lab" title="${esc(c.name)}">${esc(c.name)}</div><div class="track"></div>`;
+      const lane = document.createElement("div");
+      lane.className = "lane" + (S.ignored.has(c.id) ? " ignored" : ""); lane.dataset.cam = c.id;
+      lane.innerHTML = `<label class="lab" title="Tick to ignore ${esc(c.name)}: its clips still show, but Skip gaps and ⏮ ⏭ pass over them">` +
+        `<input type="checkbox" class="ign"${S.ignored.has(c.id) ? " checked" : ""}><span>${esc(c.name)}</span></label><div class="track"></div>`;
+      lane.querySelector(".ign").addEventListener("change", (e) => setIgnored(c.id, e.target.checked));
       lanes.appendChild(lane);
     }
     drawClips();
@@ -276,8 +292,7 @@
     const cand = list.find((e) => e.start > S.t && e !== tile.ev);
     if (!cand || !cand.ready || tile.spare._ev === cand) return;
     const near = cand.start - S.t <= PRELOAD_AHEAD_MS * Math.max(1, S.speed);
-    const shown = new Set(S.tiles.keys());
-    const landing = cand.start === nextStart(S.t, shown);
+    const landing = cand.start === nextStart(S.t, followed());
     if (!near && !landing) return;
     const v = tile.spare;
     v._ev = cand;
@@ -368,8 +383,10 @@
     for (const tile of S.tiles.values()) syncTile(tile, force);
     drawPlayhead();
     $("play").textContent = S.playing ? "❚❚" : "▶";
-    const act = [...S.tiles.values()].filter((t) => t.ev).length;
-    $("hint").textContent = S.events.length ? `${act} of ${S.tiles.size} cameras recording at the playhead` : "No clips in this window";
+    const act = [...S.tiles.values()].filter((t) => t.ev && !S.ignored.has(t.cam)).length;
+    const nIgn = [...S.tiles.keys()].filter((id) => S.ignored.has(id)).length;
+    $("hint").textContent = !S.events.length ? "No clips in this window"
+      : `${act} of ${S.tiles.size - nIgn} cameras recording at the playhead` + (nIgn ? ` (${nIgn} ignored)` : "");
   }
 
   // ---------- clock ----------
@@ -378,10 +395,10 @@
     S.lastFrame = now;
     if (S.playing) {
       S.t += dt * S.speed;
-      const shown = new Set([...S.tiles.keys()]);
-      if ($("skipGaps").checked && ![...shown].some((id) => clipAt(id, S.t))) {
-        const nx = nextStart(S.t, shown);
-        if (nx != null) S.t = nx; else setPlaying(false);       // nothing later on any shown camera
+      const fol = followed();
+      if ($("skipGaps").checked && ![...fol].some((id) => clipAt(id, S.t))) {
+        const nx = nextStart(S.t, fol);
+        if (nx != null) S.t = nx; else setPlaying(false);       // nothing later on any followed camera
       }
       if (S.t >= S.win.end) { S.t = S.win.end; setPlaying(false); }
       // keep the playhead in view while zoomed
@@ -471,8 +488,8 @@
   $("play").onclick = () => setPlaying(!S.playing);
   $("back").onclick = () => seek(S.t - 10000);
   $("fwd").onclick = () => seek(S.t + 10000);
-  $("nextEv").onclick = () => { const n = nextStart(S.t, new Set(S.tiles.keys())); if (n != null) seek(n); };
-  $("prevEv").onclick = () => { const p = prevStart(S.t, new Set(S.tiles.keys())); if (p != null) seek(p); };
+  $("nextEv").onclick = () => { const n = nextStart(S.t, followed()); if (n != null) seek(n); };
+  $("prevEv").onclick = () => { const p = prevStart(S.t, followed()); if (p != null) seek(p); };
   $("speed").onchange = (e) => { S.speed = +e.target.value; render(true); };
   $("winSpan").onchange = (e) => { S.span = +e.target.value; loadWindow(true); writeHash(); };
   $("winNow").onclick = () => { S.live = true; loadWindow(false); writeHash(); };
