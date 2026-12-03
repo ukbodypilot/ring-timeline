@@ -14,8 +14,11 @@ import asyncio
 import json
 import logging
 import os
+import subprocess
 import threading
 import time
+import urllib.request
+from collections import OrderedDict
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -23,7 +26,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from ring_doorbell import Auth, AuthenticationError, Ring
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 HERE = Path(__file__).resolve().parent
 DATA = HERE / "data"
 WEB = HERE / "web"
@@ -40,6 +43,8 @@ RING_TIMEOUT = 25               # per Ring call (s)
 CALL_TIMEOUT = 120              # whole request incl. paging (s); the HTTP thread gives up after this
 DEVICE_TTL = 600                # re-read the camera list every 10 min
 CLIP_TTL = 600                  # Ring's signed URLs last 900 s
+THUMB_CACHE_MAX = 600           # decoded JPEG thumbnails kept in memory (~15-30 KB each)
+THUMB_TIMEOUT = 10              # download + decode (s)
 
 log = logging.getLogger("ring-timeline")
 
@@ -83,7 +88,8 @@ class Stats:
         self.lock = threading.Lock()
         self.c = {"ring_calls": 0, "ring_errors": 0, "window_requests": 0, "window_cache_hits": 0,
                   "events_served": 0, "clip_resolves": 0, "clip_cache_hits": 0, "token_refreshes": 0,
-                  "http_timeouts": 0}
+                  "http_timeouts": 0, "thumbs_decoded": 0, "thumb_cache_hits": 0, "thumb_errors": 0,
+                  "thumb_url_refreshes": 0}
         self.last_ok = None
         self.last_error = None
         self.last_error_at = None
@@ -126,6 +132,7 @@ class RingClient:
         self.sem = None
         self.windows = {}       # (start, end) -> (fetched_at, events)
         self.clips = {}         # ding -> (url, fetched_at)
+        self.thumbs = {}        # event id -> (thumb url, fetched_at, start, end)
 
     def run(self, coro_fn, *args):
         fut = asyncio.run_coroutine_threadsafe(coro_fn(*args), self.loop)
@@ -188,6 +195,7 @@ class RingClient:
     def _parse(it, now_ms):
         media = ((it.get("visualizations") or {}).get("cloud_media_visualization") or {}).get("media") or []
         vid = next((m for m in media if m.get("file_type") == "VIDEO"), None) or {}
+        th = next((m for m in media if m.get("file_type") == "THUMBNAIL" and m.get("url")), None)
         start = vid.get("start_time") or it.get("start_time")
         end = vid.get("end_time") or it.get("end_time")
         if not start:
@@ -206,6 +214,7 @@ class RingClient:
             "ready": it.get("recording_status") == "ready",
             "url": vid.get("url"),
             "url_at": now_ms if vid.get("url") else None,
+            "thumb_url": th["url"] if th else None,     # stripped before it goes to the browser
         }
 
     async def events(self, start, end):
@@ -235,10 +244,34 @@ class RingClient:
         if len(self.windows) > 64:
             self.windows = dict(sorted(self.windows.items(), key=lambda kv: kv[1][0])[-32:])
         self.windows[key] = (now, out)
-        for ev in out:
+        self._remember(out, now)
+        return out, now
+
+    def _remember(self, evs, now):
+        for ev in evs:
             if ev["ding"] and ev["url"]:
                 self.clips[ev["ding"]] = (ev["url"], now)
-        return out, now
+            if ev.get("thumb_url"):
+                self.thumbs[ev["id"]] = (ev["thumb_url"], now, ev["start"], ev["end"])
+        if len(self.thumbs) > 20000:
+            cutoff = now - 3600
+            self.thumbs = {k: v for k, v in self.thumbs.items() if v[1] > cutoff}
+
+    async def thumb_url(self, event_id):
+        """A usable signed thumbnail URL for an event, re-reading just that moment if it has expired."""
+        await self._ensure()
+        hit = self.thumbs.get(event_id)
+        if not hit:
+            return None
+        if time.time() - hit[1] < CLIP_TTL:
+            return hit[0]
+        STATS.bump("thumb_url_refreshes")
+        now = time.time()
+        body = await self._query(LOC_HIST.format(self.location),
+                                 {"limit": 50, "start_time": ms_iso(hit[2] - 2000), "end_time": ms_iso(hit[3] + 2000)})
+        self._remember([e for e in (self._parse(it, int(now * 1000)) for it in body.get("items") or []) if e], now)
+        hit = self.thumbs.get(event_id)
+        return hit[0] if hit and time.time() - hit[1] < CLIP_TTL else None
 
     async def clip(self, ding):
         await self._ensure()
@@ -259,6 +292,54 @@ class RingClient:
 
 RING = RingClient()
 CFG = load_config()
+
+
+class Thumbs:
+    """Ring's thumbnails are one raw H.264 keyframe (image/h264), which no browser shows. Decode each to a
+    small JPEG with ffmpeg once, keep it in memory (LRU), and serve it as immutable."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.cache = OrderedDict()
+        self.sem = threading.Semaphore(2)       # at most 2 ffmpeg decodes at once (quiet fan)
+
+    def get(self, event_id):
+        with self.lock:
+            if event_id in self.cache:
+                self.cache.move_to_end(event_id)
+                STATS.bump("thumb_cache_hits")
+                return self.cache[event_id]
+        url = RING.run(RING.thumb_url, event_id)
+        if not url:
+            return None
+        with self.sem:
+            try:
+                with urllib.request.urlopen(url, timeout=THUMB_TIMEOUT) as r:
+                    raw = r.read(2_000_000)
+                jpg = subprocess.run(
+                    ["ffmpeg", "-v", "error", "-f", "h264", "-i", "pipe:0", "-frames:v", "1",
+                     "-vf", "scale=320:-2", "-q:v", "5", "-f", "image2", "-c:v", "mjpeg", "pipe:1"],
+                    input=raw, capture_output=True, timeout=THUMB_TIMEOUT, check=True).stdout
+            except Exception as e:
+                STATS.bump("thumb_errors")
+                log.warning("thumbnail %s failed: %s", event_id, e)
+                return None
+        if not jpg:
+            STATS.bump("thumb_errors")
+            return None
+        STATS.bump("thumbs_decoded")
+        with self.lock:
+            self.cache[event_id] = jpg
+            while len(self.cache) > THUMB_CACHE_MAX:
+                self.cache.popitem(last=False)
+        return jpg
+
+
+THUMBS = Thumbs()
+
+
+def public(ev):
+    return {k: v for k, v in ev.items() if k != "thumb_url"} | {"thumb": bool(ev.get("thumb_url"))}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -323,7 +404,15 @@ class Handler(BaseHTTPRequestHandler):
             evs, at = RING.run(RING.events, start, end)
             STATS.bump("events_served", len(evs))
             return self._send(200, {"start": start, "end": end, "fetched_at": int(at * 1000),
-                                    "cameras": RING.cams, "events": evs})
+                                    "cameras": RING.cams, "events": [public(e) for e in evs]})
+        if p == "/api/thumb":
+            eid = (q.get("id") or [""])[0]
+            if not eid.isdigit():
+                return self._err(400, "event id required")
+            jpg = THUMBS.get(eid)
+            if not jpg:
+                return self._err(404, "no thumbnail")
+            return self._send(200, jpg, "image/jpeg", "private, max-age=86400, immutable")
         if p == "/api/clip":
             ding = (q.get("ding") or [""])[0]
             if not ding.isdigit():

@@ -30,7 +30,7 @@
     <div class="grp">
       <button class="rb rb-sm" id="camAll">All</button>
       <button class="rb rb-sm" id="camNone">None</button>
-      <label class="tog" title="Only show cameras with clips in this window"><input type="checkbox" id="activeOnly" checked> Active only</label>
+      <label class="tog" title="Hide selected cameras that have no clips in this window (untick to show every selected camera)"><input type="checkbox" id="activeOnly" checked> Hide idle cameras <span id="hiddenN" class="hn"></span></label>
       <label class="tog" title="While playing, jump over stretches where no selected camera recorded"><input type="checkbox" id="skipGaps" checked> Skip gaps</label>
     </div>
   </section>
@@ -56,6 +56,7 @@
   </section>
 </main>
 <div class="toast" id="toast" hidden></div>
+<div class="peek" id="peek" hidden></div>
 
 <script src="static/rig-apps.js"></script>
 <script src="static/app.js"></script>
